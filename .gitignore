@@ -1,0 +1,8 @@
+node_modules
+dist
+.wrangler
+.dev.vars
+build-test
+*.sql.local
+venues-export.json
+venues-import.sql

@@ -1,0 +1,30 @@
+{
+  "name": "mawalking-radio",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "dev": "node scripts/build.mjs && wrangler dev",
+    "deploy": "node scripts/build.mjs && wrangler deploy",
+    "db:migrate": "wrangler d1 migrations apply mawalking-radio --remote",
+    "db:migrate:local": "wrangler d1 migrations apply mawalking-radio --local",
+    "vapid": "node scripts/generate-vapid-keys.mjs",
+    "venues:sql": "node scripts/venues-to-sql.mjs",
+    "test": "node scripts/build.mjs --worker-only && node --test test/*.test.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "esbuild": "^0.28.0",
+    "typescript": "^6.0.0",
+    "wrangler": "^4.20.0"
+  },
+  "engines": {
+    "node": ">=22.5"
+  }
+}

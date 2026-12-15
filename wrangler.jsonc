@@ -1,0 +1,61 @@
+// Cloudflare Workers config for Mawalking Radio.
+// Docs: https://developers.cloudflare.com/workers/wrangler/configuration/
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "mawalking-radio",
+	"main": "worker/index.ts",
+	"compatibility_date": "2026-11-01",
+	// The PWA. API routes run the Worker first; every other path is served from dist/,
+	// and unknown paths fall back to index.html so app links like /venues/abc work.
+	"assets": {
+		"directory": "./dist",
+		"binding": "ASSETS",
+		"not_found_handling": "single-page-application",
+		"run_worker_first": [
+			"/api/*"
+		]
+	},
+	// Starts on the free https://mawalking-radio.<your-account>.workers.dev address.
+	"workers_dev": true,
+	// Step 9 in DEPLOY.md: once mawalkingradio.app uses Cloudflare DNS, remove the two
+	// slashes on the next line to serve the app at https://app.mawalkingradio.app
+	"routes": [{ "pattern": "app.mawalkingradio.app", "custom_domain": true }],
+	// Check for a new track once a minute.
+	"triggers": {
+		"crons": [
+			"* * * * *"
+		]
+	},
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "mawalking-radio",
+			"database_id": "669e0705-385f-4c9b-a305-cb724e13f204",
+			"migrations_dir": "migrations"
+		},
+		{
+			"binding": "mawalking_radio",
+			"database_name": "mawalking-radio",
+			"database_id": "669e0705-385f-4c9b-a305-cb724e13f204",
+			"remote": true
+		}
+	],
+	"observability": {
+		"enabled": true
+	},
+	// Non-secret settings. Secrets (VAPID_PRIVATE_JWK, RESEND_API_KEY) are set with `wrangler secret put`.
+	"vars": {
+		"APP_URL": "https://app.mawalkingradio.app",
+		"STATION_BASE": "https://www.mawalkingradio.app",
+		"STATION_SHORTCODE": "mawalking_radio",
+		"STREAM_URL": "https://www.mawalkingradio.app/listen/mawalking_radio/mawalkingRhumba",
+		"ADMIN_EMAILS": "brendan@mawalkingradio.com",
+		"ALERT_EMAIL": "info@mawalkingradio.com",
+		"EMAIL_FROM": "Mawalking Radio <no-reply@mawalkingradio.app>",
+		"GOOGLE_CLIENT_ID": "557893700341-qcqq0lp94ip3sqrk23ue4ppi5uneiqug.apps.googleusercontent.com",
+		"VAPID_PUBLIC_KEY": "BB9sQGZaQ53_2vO8oZDu6PyQ9jsc4DcE5U0Ng6NynLheQrrduhUFyvKQYsfAGvCma7K462gmrwb9FHnD8ezxcGE",
+		"VAPID_SUBJECT": "mailto:info@mawalkingradio.com",
+		// 35 alerts per minute fits the Workers Free plan. On Workers Paid, raise to e.g. 1000.
+		"PUSH_BATCH_SIZE": "35"
+	}
+}
