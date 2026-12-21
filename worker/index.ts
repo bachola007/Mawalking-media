@@ -30,6 +30,7 @@ async function handleApi(req: Request, env: Env, ctx: ExecutionContext): Promise
         googleClientId: env.GOOGLE_CLIENT_ID || "",
         vapidPublicKey: env.VAPID_PUBLIC_KEY || "",
         streamUrl: env.STREAM_URL,
+        hlsUrl: env.HLS_URL || "",
         amenities: AMENITIES,
         venueTypes: VENUE_TYPES,
       },

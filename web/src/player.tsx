@@ -21,6 +21,27 @@ interface PlayerState {
 const Ctx = createContext<PlayerState>(null as unknown as PlayerState);
 const FALLBACK_STREAM = "https://www.mawalkingradio.app/listen/mawalking_radio/mawalkingRhumba";
 
+/** iPhone, iPod or iPad (iPads report themselves as a Mac with a touch screen). */
+const IS_IOS =
+  typeof navigator !== "undefined" &&
+  (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
+
+/** Safari on iPhone/iPad plays HLS (.m3u8) natively. */
+const CAN_PLAY_HLS =
+  IS_IOS && typeof document !== "undefined" && !!document.createElement("audio").canPlayType("application/vnd.apple.mpegurl");
+
+/** Tell iOS this is a music player, so it treats our audio like a music app's instead of
+ *  "ambient" sound that gets muted or suspended. Supported on iOS 16.4+, ignored elsewhere. */
+function declarePlayback() {
+  try {
+    const session = (navigator as any).audioSession;
+    if (session && session.type !== "playback") session.type = "playback";
+  } catch {}
+}
+
+/** After the phone pauses us (a call, Siri, an alarm), try to pick up again at these delays. */
+const RESUME_DELAYS = [1500, 4000, 10_000, 30_000];
+
 export function PlayerProvider({ children }: { children: ReactNode }) {
   const { config } = useApp();
   const audio = useRef<HTMLAudioElement | null>(null);
@@ -38,14 +59,24 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const connecting = useRef(false); // true from (re)connect until audio is actually playing
   const retryTimer = useRef(0);
   const lastProgress = useRef({ at: 0, time: 0 });
+  const resumeTimers = useRef<number[]>([]);
+  const pausedByPhoneAt = useRef(0);
+  const outputChangedAt = useRef(0); // headphones/Bluetooth unplugged or switched
+  const statusRef = useRef<Status>("stopped");
+  statusRef.current = status;
 
-  const streamUrl = config?.streamUrl || FALLBACK_STREAM;
+  // On iPhone/iPad, prefer the HLS stream when one is set up: Safari plays it with Apple's own
+  // player, which rides out network drops and locked-screen time far better than a plain stream.
+  const hlsUrl = config?.hlsUrl || "";
+  const useHls = !!hlsUrl && CAN_PLAY_HLS;
+  const streamUrl = useHls ? hlsUrl : config?.streamUrl || FALLBACK_STREAM;
 
   // One audio element for the whole app.
   if (!audio.current && typeof Audio !== "undefined") {
     audio.current = new Audio();
     audio.current.preload = "none";
     audio.current.setAttribute("playsinline", "");
+    declarePlayback();
   }
 
   const setSessionState = (state: "playing" | "paused" | "none") => {
@@ -54,9 +85,16 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     } catch {}
   };
 
+  const clearResumeTimers = () => {
+    resumeTimers.current.forEach((t) => window.clearTimeout(t));
+    resumeTimers.current = [];
+  };
+
   const start = useCallback(() => {
     const a = audio.current!;
     window.clearTimeout(retryTimer.current);
+    clearResumeTimers();
+    declarePlayback();
     wantPlay.current = true;
     setError("");
     setStatus("loading");
@@ -64,7 +102,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     // A fresh URL each time so we join the live stream instead of replaying a stale buffer.
     // Swapping the source fires a "pause" event a moment later; that one is ours, not the phone's.
     connecting.current = true;
-    a.src = `${streamUrl}${streamUrl.includes("?") ? "&" : "?"}t=${Date.now()}`;
+    // (HLS always starts at the live edge on its own, so it keeps its plain address.)
+    a.src = useHls ? streamUrl : `${streamUrl}${streamUrl.includes("?") ? "&" : "?"}t=${Date.now()}`;
     a.volume = volume;
     a.play().catch((e) => {
       if (e?.name === "NotAllowedError") {
@@ -75,7 +114,29 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         setSessionState("paused");
       }
     });
-  }, [streamUrl, volume]);
+  }, [streamUrl, useHls, volume]);
+
+  /** Pick up again on the same stream after the phone paused us. Calling play() on the element
+   *  we already have is what iOS is most likely to allow while the app is in the background;
+   *  swapping in a new address is what it usually refuses. */
+  const softResume = useCallback(() => {
+    const a = audio.current!;
+    if (!wantPlay.current || !a.paused) return;
+    if (!a.currentSrc) return start();
+    declarePlayback();
+    a.play().then(
+      () => {
+        clearResumeTimers();
+        // If the break was long, the buffered audio is stale; rejoin the live stream.
+        if (Date.now() - pausedByPhoneAt.current > 60_000 && document.visibilityState === "visible") start();
+      },
+      (e) => {
+        if (e?.name !== "NotAllowedError") start(); // the old connection is gone: reconnect
+        // NotAllowedError: iOS wants a tap. The next timer, the lock-screen Play button or
+        // coming back to the app will try again.
+      },
+    );
+  }, [start]);
 
   /** Reconnect after a drop, waiting longer each time (1 s, 2 s, 4 s … up to 30 s). */
   const scheduleRetry = useCallback(() => {
@@ -85,6 +146,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const delay = Math.min(30_000, 1000 * 2 ** retries.current++);
     setStatus("loading");
     if (retries.current > 6) setError("Reconnecting to the stream…");
+    // Keep the lock-screen player showing "playing" while we reconnect, so its controls stay alive.
+    setSessionState("playing");
     retryTimer.current = window.setTimeout(() => wantPlay.current && start(), delay);
   }, [start]);
 
@@ -92,6 +155,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const a = audio.current!;
     wantPlay.current = false;
     window.clearTimeout(retryTimer.current);
+    clearResumeTimers();
     stoppingByUs.current = true;
     a.pause();
     a.removeAttribute("src");
@@ -114,6 +178,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const a = audio.current!;
     const onPlaying = () => {
+      clearResumeTimers();
       connecting.current = false;
       retries.current = 0;
       setError("");
@@ -131,6 +196,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       if (stoppingByUs.current || !wantPlay.current || connecting.current || a.ended || a.error) return;
       setStatus("interrupted");
       setSessionState("paused");
+      pausedByPhoneAt.current = Date.now();
+      clearResumeTimers();
+      // Headphones or Bluetooth just disconnected: iOS paused on purpose so the music doesn't
+      // jump to the speaker. Don't fight that; wait for the listener to press Play.
+      if (Date.now() - outputChangedAt.current < 3000) return;
+      resumeTimers.current = RESUME_DELAYS.map((d) => window.setTimeout(softResume, d));
     };
     a.addEventListener("playing", onPlaying);
     a.addEventListener("waiting", onWaiting);
@@ -146,7 +217,19 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       a.removeEventListener("ended", onFail);
       a.removeEventListener("pause", onPause);
     };
-  }, [scheduleRetry]);
+  }, [scheduleRetry, softResume]);
+
+  // Notice when the audio output changes (headphones unplugged, Bluetooth off), best effort.
+  useEffect(() => {
+    const md = navigator.mediaDevices;
+    if (!md?.addEventListener) return;
+    const onChange = () => {
+      outputChangedAt.current = Date.now();
+      clearResumeTimers();
+    };
+    md.addEventListener("devicechange", onChange);
+    return () => md.removeEventListener("devicechange", onChange);
+  }, []);
 
   // Watchdog: a live stream can freeze without any error event (often after the phone sleeps
   // or switches networks). If audio hasn't moved for 20 s while we want it, reconnect.
@@ -170,13 +253,17 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const resume = () => {
       if (!wantPlay.current) return;
       const a = audio.current!;
-      if (document.visibilityState === "visible" && (a.paused || status === "interrupted")) {
+      if (document.visibilityState === "visible" && (a.paused || statusRef.current === "interrupted")) {
         retries.current = 0;
         start();
       }
     };
+    // Network back: reconnect right away instead of waiting for the next backoff step.
+    // (Skip it if audio is still playing fine, e.g. a quick Wi-Fi to cellular switch.)
     const onOnline = () => {
-      if (wantPlay.current) {
+      if (!wantPlay.current) return;
+      const a = audio.current!;
+      if (a.paused || statusRef.current !== "playing") {
         retries.current = 0;
         start();
       }
@@ -189,7 +276,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       removeEventListener("pageshow", resume);
       removeEventListener("online", onOnline);
     };
-  }, [start, status]);
+  }, [start]);
 
   const setVolume = (v: number) => {
     setVol(v);
@@ -228,7 +315,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
       ],
     });
-    navigator.mediaSession.setActionHandler("play", () => start());
+    // The lock-screen Play button counts as a tap, so it can always restart audio after a call.
+    navigator.mediaSession.setActionHandler("play", () => {
+      retries.current = 0;
+      start();
+    });
     navigator.mediaSession.setActionHandler("pause", () => stop());
     navigator.mediaSession.setActionHandler("stop", () => stop());
   }, [np?.track?.playId, np?.live.isLive, np?.live.streamer, np?.live.art, start, stop]);

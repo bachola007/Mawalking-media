@@ -41,6 +41,7 @@ export interface Config {
   googleClientId: string;
   vapidPublicKey: string;
   streamUrl: string;
+  hlsUrl?: string;
   amenities: string[];
   venueTypes: string[];
 }

@@ -33,6 +33,7 @@ export interface Env {
   STATION_BASE: string; // https://www.mawalkingradio.app
   STATION_SHORTCODE: string; // mawalking_radio
   STREAM_URL: string;
+  HLS_URL?: string; // optional HLS (.m3u8) stream, used on iPhone/iPad when set
   ADMIN_EMAILS: string; // comma-separated
   ALERT_EMAIL: string; // where "new venue submitted" alerts go
   EMAIL_FROM: string; // "Mawalking Radio <no-reply@mawalkingradio.app>"
