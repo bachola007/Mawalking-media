@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { api, type NowPlaying } from "./api";
 import { useApp } from "./app-state";
 import { nowDisplay } from "./display";
+import { playLog } from "./playlog";
 
 /** interrupted = the phone paused or blocked playback; it resumes when the app is back on screen. */
 type Status = "stopped" | "loading" | "playing" | "interrupted";
@@ -76,6 +77,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     audio.current = new Audio();
     audio.current.preload = "none";
     audio.current.setAttribute("playsinline", "");
+    audio.current.setAttribute("x-webkit-airplay", "allow");
+    // Keep the element in the page (hidden). iOS is more willing to keep playing a media element
+    // that belongs to the page than a detached "new Audio()" when the screen locks.
+    audio.current.hidden = true;
+    if (typeof document !== "undefined") document.body.appendChild(audio.current);
     declarePlayback();
   }
 
@@ -96,6 +102,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     clearResumeTimers();
     declarePlayback();
     wantPlay.current = true;
+    playLog(`connect (${useHls ? "HLS" : "stream"}, session=${(navigator as any).audioSession?.type ?? "n/a"})`);
     setError("");
     setStatus("loading");
     lastProgress.current = { at: Date.now(), time: 0 };
@@ -106,6 +113,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     a.src = useHls ? streamUrl : `${streamUrl}${streamUrl.includes("?") ? "&" : "?"}t=${Date.now()}`;
     a.volume = volume;
     a.play().catch((e) => {
+      playLog(`play refused: ${e?.name || e}`);
       if (e?.name === "NotAllowedError") {
         connecting.current = false;
         // The phone won't let us restart audio without a tap (common after the screen locks).
@@ -124,13 +132,16 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     if (!wantPlay.current || !a.paused) return;
     if (!a.currentSrc) return start();
     declarePlayback();
+    playLog("auto-resume try");
     a.play().then(
       () => {
+        playLog("auto-resume ok");
         clearResumeTimers();
         // If the break was long, the buffered audio is stale; rejoin the live stream.
         if (Date.now() - pausedByPhoneAt.current > 60_000 && document.visibilityState === "visible") start();
       },
       (e) => {
+        playLog(`auto-resume refused: ${e?.name || e}`);
         if (e?.name !== "NotAllowedError") start(); // the old connection is gone: reconnect
         // NotAllowedError: iOS wants a tap. The next timer, the lock-screen Play button or
         // coming back to the app will try again.
@@ -144,6 +155,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     connecting.current = true;
     window.clearTimeout(retryTimer.current);
     const delay = Math.min(30_000, 1000 * 2 ** retries.current++);
+    playLog(`reconnect in ${Math.round(delay / 1000)}s`);
     setStatus("loading");
     if (retries.current > 6) setError("Reconnecting to the stream…");
     // Keep the lock-screen player showing "playing" while we reconnect, so its controls stay alive.
@@ -153,6 +165,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   const stop = useCallback(() => {
     const a = audio.current!;
+    playLog("stop (listener)");
     wantPlay.current = false;
     window.clearTimeout(retryTimer.current);
     clearResumeTimers();
@@ -178,6 +191,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const a = audio.current!;
     const onPlaying = () => {
+      playLog("playing");
       clearResumeTimers();
       connecting.current = false;
       retries.current = 0;
@@ -186,21 +200,26 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       setSessionState("playing");
       lastProgress.current = { at: Date.now(), time: a.currentTime };
     };
-    const onWaiting = () => wantPlay.current && setStatus("loading");
-    const onFail = () => {
+    const onWaiting = (ev: Event) => {
+      playLog(ev.type);
+      if (wantPlay.current) setStatus("loading");
+    };
+    const onFail = (ev: Event) => {
+      playLog(ev.type === "error" ? `error (code ${a.error?.code ?? "?"})` : ev.type);
       connecting.current = true; // the "pause" that comes with a drop isn't the phone's doing
       scheduleRetry();
     };
     // Paused by the phone (screen lock on iPhone, a call, another app taking audio), not by our Stop button.
     const onPause = () => {
       if (stoppingByUs.current || !wantPlay.current || connecting.current || a.ended || a.error) return;
+      playLog("paused by phone");
       setStatus("interrupted");
       setSessionState("paused");
       pausedByPhoneAt.current = Date.now();
       clearResumeTimers();
       // Headphones or Bluetooth just disconnected: iOS paused on purpose so the music doesn't
       // jump to the speaker. Don't fight that; wait for the listener to press Play.
-      if (Date.now() - outputChangedAt.current < 3000) return;
+      if (Date.now() - outputChangedAt.current < 3000) return playLog("audio output changed: waiting for Play");
       resumeTimers.current = RESUME_DELAYS.map((d) => window.setTimeout(softResume, d));
     };
     a.addEventListener("playing", onPlaying);
@@ -224,6 +243,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const md = navigator.mediaDevices;
     if (!md?.addEventListener) return;
     const onChange = () => {
+      playLog("audio device change");
       outputChangedAt.current = Date.now();
       clearResumeTimers();
     };
@@ -241,6 +261,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         lastProgress.current = { at: Date.now(), time: a.currentTime };
       } else if (Date.now() - lastProgress.current.at > 20_000) {
         lastProgress.current = { at: Date.now(), time: a.currentTime };
+        playLog("frozen 20s");
         scheduleRetry();
       }
     }, 5000);
@@ -250,7 +271,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // Coming back: when the app returns to the screen or the network comes back, resume if the
   // listener was playing before the phone interrupted it.
   useEffect(() => {
-    const resume = () => {
+    const resume = (ev: Event) => {
+      if (ev.type === "visibilitychange") playLog(`app ${document.visibilityState === "visible" ? "on screen" : "off screen / locked"}`);
       if (!wantPlay.current) return;
       const a = audio.current!;
       if (document.visibilityState === "visible" && (a.paused || statusRef.current === "interrupted")) {
@@ -260,7 +282,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     };
     // Network back: reconnect right away instead of waiting for the next backoff step.
     // (Skip it if audio is still playing fine, e.g. a quick Wi-Fi to cellular switch.)
+    const onOffline = () => playLog("network lost");
     const onOnline = () => {
+      playLog("network back");
       if (!wantPlay.current) return;
       const a = audio.current!;
       if (a.paused || statusRef.current !== "playing") {
@@ -271,7 +295,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     document.addEventListener("visibilitychange", resume);
     addEventListener("pageshow", resume);
     addEventListener("online", onOnline);
+    addEventListener("offline", onOffline);
     return () => {
+      removeEventListener("offline", onOffline);
       document.removeEventListener("visibilitychange", resume);
       removeEventListener("pageshow", resume);
       removeEventListener("online", onOnline);
@@ -317,6 +343,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     });
     // The lock-screen Play button counts as a tap, so it can always restart audio after a call.
     navigator.mediaSession.setActionHandler("play", () => {
+      playLog("lock-screen Play");
       retries.current = 0;
       start();
     });

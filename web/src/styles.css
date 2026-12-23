@@ -184,7 +184,6 @@ legend + * { clear: both; }
 }
 .on-air i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; animation: pulse 1.6s infinite; }
 .on-air.live { color: oklch(0.72 0.2 25); border-color: oklch(0.65 0.22 25 / 0.6); background: oklch(0.65 0.22 25 / 0.15); }
-.now.is-live { border-left-color: oklch(0.65 0.22 25); }
 .live-label { color: oklch(0.75 0.18 25); }
 .live-label i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; animation: pulse 1.6s infinite; }
 .live-since { color: var(--muted-fg); margin-top: 2px; }
@@ -192,7 +191,7 @@ legend + * { clear: both; }
 .on-air.off { color: var(--muted-fg); border-color: var(--border); background: var(--secondary); }
 .on-air.off i { animation: none; }
 @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
-.now { padding: 22px 18px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; border-left: 4px solid var(--primary); }
+.now { padding: 22px 18px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; }
 .art-wrap { width: min(64vw, 260px); aspect-ratio: 1; border-radius: 20px; overflow: hidden; margin-bottom: 12px; box-shadow: 0 20px 50px oklch(0 0 0 / 0.5); }
 .art { width: 100%; height: 100%; object-fit: cover; display: block; }
 .track-title { font-size: 24px; font-weight: 700; overflow-wrap: anywhere; }
@@ -304,3 +303,8 @@ a.detail-row:hover span { text-decoration: underline; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* Playback log (More screen) */
+.playlog summary { cursor: pointer; font-weight: 600; }
+.playlog pre { margin: 0; max-height: 320px; overflow: auto; white-space: pre-wrap; font: 12px/1.5 var(--mono); color: var(--muted-fg); }
+.playlog .row { gap: 8px; }

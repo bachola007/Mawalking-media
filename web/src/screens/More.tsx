@@ -5,6 +5,7 @@ import { BellIcon, DownloadIcon, GlobeIcon, ShieldIcon, UserIcon } from "../comp
 import { Screen } from "../components/Chrome";
 import { currentSubscription, disableAlerts, enableAlerts, isStandalone, pushSupport, type PushSupport } from "../push";
 import { Link } from "../router";
+import { clearPlayLog, formatPlayLog, readPlayLog } from "../playlog";
 
 // Captured early in main.tsx so the browser's install prompt isn't missed.
 export const installPrompt: { event: any } = { event: null };
@@ -66,6 +67,7 @@ export function MoreScreen() {
 
       <AlertsCard />
       <InstallCard />
+      <PlaybackLogCard />
 
       <section className="glass card-pad stack about">
         <div className="label">About</div>
@@ -185,6 +187,45 @@ function InstallCard() {
           )}
         </p>
       )}
+    </section>
+  );
+}
+
+/** What the player and the phone did recently. Helps track down why music stopped. */
+function PlaybackLogCard() {
+  const { toast } = useApp();
+  const [text, setText] = useState("");
+  const refresh = () => setText(formatPlayLog(readPlayLog()).split("\n").reverse().join("\n"));
+  useEffect(refresh, []);
+  return (
+    <section className="glass card-pad stack playlog">
+      <details onToggle={refresh}>
+        <summary>Playback log</summary>
+        <p className="muted">Newest first. [bg] means the app was off screen or the phone was locked.</p>
+        <pre>{text || "Nothing logged yet. Play the radio first."}</pre>
+        <div className="row">
+          <button
+            className="btn small primary"
+            onClick={() =>
+              navigator.clipboard?.writeText(text).then(
+                () => toast("Playback log copied"),
+                () => toast("Couldn't copy. Take a screenshot instead."),
+              )
+            }
+          >
+            Copy
+          </button>
+          <button
+            className="btn small ghost"
+            onClick={() => {
+              clearPlayLog();
+              refresh();
+            }}
+          >
+            Clear
+          </button>
+        </div>
+      </details>
     </section>
   );
 }
