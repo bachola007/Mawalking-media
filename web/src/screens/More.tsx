@@ -74,8 +74,8 @@ export function MoreScreen() {
         <p>
           Mawalking Radio plays African Rhumba 24/7: Congolese Rhumba, Soukous, Ndombolo and more. Find venues where the music lives, and tell us about the ones we're missing.
         </p>
-        <a className="detail-row" href="https://www.mawalkingradio.app" target="_blank" rel="noopener noreferrer">
-          <GlobeIcon size={18} /> mawalkingradio.app
+        <a className="detail-row" href="https://www.mawalkingradio.com" target="_blank" rel="noopener noreferrer">
+          <GlobeIcon size={18} /> www.mawalkingradio.com
         </a>
         <a className="detail-row" href="mailto:info@mawalkingradio.com">
           ✉ info@mawalkingradio.com
