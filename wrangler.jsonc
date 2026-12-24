@@ -49,6 +49,10 @@
 		"STATION_BASE": "https://www.mawalkingradio.app",
 		"STATION_SHORTCODE": "mawalking_radio",
 		"STREAM_URL": "https://www.mawalkingradio.app/listen/mawalking_radio/mawalkingRhumba",
+		// HLS stream for iPhone/iPad (steadier on locked phones and flaky networks). Turn on HLS in
+		// AzuraCast (station profile > AutoDJ tab), paste the .m3u8 address here, and deploy again.
+		// Leave it empty to use STREAM_URL everywhere.
+		"HLS_URL": "https://www.mawalkingradio.app/hls/mawalking_radio/live.m3u8",
 		"ADMIN_EMAILS": "brendan@mawalkingradio.com",
 		"ALERT_EMAIL": "info@mawalkingradio.com",
 		"EMAIL_FROM": "Mawalking Radio <no-reply@mawalkingradio.app>",
